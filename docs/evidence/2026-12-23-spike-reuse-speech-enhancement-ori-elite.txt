@@ -1,0 +1,134 @@
+# Evidence transcript — RE-USE speech-enhancement spike
+# docs/evidence/2026-12-23-spike-reuse-speech-enhancement-ori-elite.txt
+#
+# Conventions: raw outputs, no back-fill. Every number below was produced by
+# the cited command on the cited box on 2026-12-23. Quotes are verbatim.
+# Instrument discipline: report facts checked with check_facts.py; this
+# transcript is the raw layer underneath.
+#
+# Box-token deviation: this run happened on the operator's own x86 box, not
+# one of the fleet boxes (spark/thor/orin/nx/nano). The deviation is noted
+# here rather than renamed into the vocabulary; the GPU-side transcript for
+# the same model uses the valid "-spark" suffix.
+
+Retrieved: 2026-12-23 (all runs completed 2026-12-23 UTC)
+
+## 0. Environment
+
+- Box: the operator's own x86 box (Ubuntu 24.04, 12 cores, 44 GB RAM,
+  NO NVIDIA GPU — CPU inference). Not a fleet box token; deviation from the
+  evidence box vocabulary noted here (first run on a non-fleet box).
+- Model: nvidia/NVIDIA-NemotronLabs-RE-USE, downloaded 2026-12-23,
+  38 MB; model.safetensors 38.6 MB F32.
+  Card: "Number of model parameters: 9.6M (9.6*10^6)" (model card line 137,
+  fetched 2026-12-23).
+- Recipe: recipes/USEMamba_30x1_lr_00002_norm_05_vq_065_nfft_320_hop_40_NRIR_012_pha_0005_com_04_early_001.yaml
+- Driver: repo inference logic verbatim with 3 documented deviations (CPU
+  device; soundfile instead of torchaudio I/O; os.path.join). mamba_ssm
+  2.3.2.post1 vendored from sdist with a two-site dispatch to
+  selective_scan_ref (CPU has no compiled selective_scan_cuda). Source: B1
+  environment report (check_facts all_found 31/31).
+
+## 1. Synthetic phase (clean reference available)
+
+Test material built 2026-12-23:
+- Clean reference: mesh TTS role (chatterbox/BlueTTS2.5-onnx via the mesh
+  TTS lane on the thor box — private tailnet address withheld), Hebrew
+  sentence, 10.797 s, 24 kHz mono.
+- STT round-trip on clean clip: exact match with input text (zipformer2
+  streaming he, stt-he lane). Verbatim output:
+  "רגע, רציתי להגיד תודה גדולה לכל הצוות. זו הפעם הראשונה שאנחנו שוברים שיאים חדשים ביחד, ואני בטוח מה שמחכה לנו בהמשך יהיה עוד יותר מרשים לחיים. תודה לכם."
+- Degradation: ffmpeg anoisesrc pink noise, mixed at measured SNR:
+  noisy_10db.wav implied SNR 10.1 dB; noisy_0db.wav implied SNR 0.0 dB
+  (verified numerically from sample RMS).
+
+Command (synthetic):
+  cd <REUSE-repo> && OMP_NUM_THREADS=5 \
+  PYTHONPATH=<REUSE-repo> \
+  <venv>/bin/python driver_cpu.py \
+    --input_folder <synth-in-dir> \
+    --output_folder <synth-out-dir> \
+    --config ./recipes/USEMamba_30x1_...early_001.yaml
+
+Raw log tail:
+  processing <synth-in-dir>/noisy_10db.wav
+  wrote <synth-out-dir>/noisy_10db.flac
+  processing <synth-in-dir>/noisy_0db.wav
+  wrote <synth-out-dir>/noisy_0db.flac
+  ELAPSED_S 1318.14
+
+Objective metrics (PESQ/STOI at 16 kHz vs clean reference):
+  noisy_10db          PESQ_nb=1.488  PESQ_wb=1.112  STOI=0.896
+  enhanced noisy_10db PESQ_nb=3.322  PESQ_wb=2.682  STOI=0.947
+  noisy_0db           PESQ_nb=1.164  PESQ_wb=1.028  STOI=0.747
+  enhanced noisy_0db  PESQ_nb=2.421  PESQ_wb=1.701  STOI=0.877
+
+ASR char accuracy (stt-he lane, vs known reference text):
+  noisy_10db        char_accuracy=1.000
+  enhanced_10db    char_accuracy=1.000
+  noisy_0db        char_accuracy=0.907
+  enhanced_0db     char_accuracy=0.911
+
+Residual 0 dB enhanced errors (verbatim STT):
+  "סיעים פאנשיים" for reference "שיאים חדשים"; "את החיים" for "לחיים".
+
+## 2. Video phase (IMG_4302.MOV, no ground truth)
+
+Source: 34,500,199 bytes, 59.419864 s, 1080x1920 VP9 @30fps + AAC 44100 Hz
+stereo. Hebrew: community-event thank-you toast (AWS AI Israel). Audio
+extracted to original_mono.wav (pcm_s16le 44.1 kHz mono).
+
+Command (video, chunked path — repo guidance for >30 s):
+  ... driver_cpu.py \
+    --input_folder <video-in-dir> \
+    --output_folder <video-out-dir> \
+    --config ./recipes/USEMamba_30x1_...early_001.yaml \
+    --chunk_size_in_seconds 5 --hop_length_portion 0.5
+
+Raw log tail:
+  processing <video-in-dir>/original_mono.wav
+  wrote <video-out-dir>/original_mono.flac
+  ELAPSED_S 8826.24
+
+Output properties: original_mono.flac, 59.419864 s (exact duration match).
+Audio stats (ffmpeg astats):
+  original:  Peak level dB: -1.626941   RMS level dB: -32.284289
+  enhanced:  Peak level dB: -17.412087  RMS level dB: -37.753119
+  (enhancement suppressed loud background components; no clipping, flat
+  factor 0.000000)
+
+STT before/after (stt-he lane, verbatim excerpts):
+  ORIGINAL:  "רגע, פחות או יותר לשאולת אלפים חברים בקהילות AWS, AIZ. תודה ענקית על שנה וחצי שאני אשמח לעשייה בעבור קהילה ישראלית. ... תודה ענקית לגיילי ולצוות AWS, על ההפתעה המתוקה, על התמיכה בקהילה ..."
+  ENHANCED:  "אוריה יקר, פחות על שולחת אלפים חברים בקהילת AWSA EZ. תודה ענקית על שנה וחצי של יוזמה ועשייה בעבור קהילה ישראלית. ... תודה ענקית לגילי ולצוות AWS, על ההפתעה המתוקה, על הצמיחה בקהילה ..."
+  Reading (descriptive, no ground truth): comparable quality; enhanced
+  version normalizes "לגיילי"->"לגילי" and reads "של יוזמה ועשייה" more
+  smoothly; opening segment and "התמיכה/הצמיחה" differ. Neutral-to-
+  slightly-positive ASR delta; the enhancement's main value here is
+  human listenability (background suppression).
+
+## 3. Deliverables
+
+Remux (VP9 stream copy + AAC 128k, .mp4 container — VP9 not supported in
+.MOV):
+  IMG_4302_enhanced.mp4       (pure RE-USE output; mean -37.8 dB, max -17.4 dB)
+  IMG_4302_enhanced_loud.mp4  (RMS-matched +5.5 dB; mean -32.3 dB = original
+                               mean -32.28 dB; max -11.9 dB, no clipping)
+Delivered 2026-12-23 to the operator's media box (both files verified
+present, sizes 34,420,669 / 34,420,267 bytes).
+
+## 4. Runtime facts
+
+- Synthetic: 2 x 10.797 s in 1318.14 s wall (~61 s/s at 24 kHz).
+- Video: 59.42 s in 8826.24 s wall (~148 s/s at 44.1 kHz, chunked with 50%
+  hop overlap; two jobs shared the CPU during part of this window).
+- CPU-only inference viable for offline batches; not realtime.
+
+## 5. What this transcript does NOT establish
+
+- No GPU replication at the time of this transcript (the spark-side
+  packaging + GPU transcript follows: 2026-12-24-spike-reuse-speech-
+  enhancement-spark.txt).
+- No real-corpus adoption evaluation beyond this one video.
+- STT deltas on the video phase are descriptive (no ground truth).
+- The 0 dB ASR result says enhancement alone does not rescue heavily
+  degraded streaming-ASR input.

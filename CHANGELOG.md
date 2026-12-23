@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-24
+
+### Added
+
+- RE-USE speech-enhancement experiment packaging: CPU venv recipe, aarch64 CPU image, DGX Spark GPU image (sm_121), measured GPU inference + equivalence transcripts, experiment record with published URGENT 2025 benchmarks
+
 ## [0.8.0] - 2026-08-29
 
 ### Added
