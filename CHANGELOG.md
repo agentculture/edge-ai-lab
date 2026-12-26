@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-12-25
+
+### Added
+
+- Experiment record `docs/models/realtime1-mini-duplex.md`: full-duplex fish_realtime_duplex_s2_pro attempts on spark2 (6 launches, all memory-budget blocked, paused by operator order) — attempt table, measured per-stage weight sizes vs documented, recovery ladder, honest gaps; NOT RUNNING
+
 ## [0.8.0] - 2026-08-29
 
 ### Added
