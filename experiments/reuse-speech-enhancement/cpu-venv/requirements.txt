@@ -1,0 +1,18 @@
+# RE-USE CPU venv recipe — pins verified on ori-EliteMini-Series (x86,
+# B1 report, 2026-12-23) and re-verified in the aarch64 CPU image (W1,
+# 2026-12-23). torch + triton come from the PyTorch CPU index; everything
+# else from PyPI. mamba-ssm is NOT pip-installed (its setup.py cannot build
+# against a CPU-only torch — B1 F21/F22); setup-venv.sh vendors the sdist
+# and applies the two-site CPU patch from patches/ instead.
+--index-url https://download.pytorch.org/whl/cpu
+--extra-index-url https://pypi.org/simple
+torch==2.16.0+cpu
+triton==3.9.0
+librosa==1.0.1
+einops==0.8.2
+pyyaml==6.0.5
+huggingface-hub==2.8.0
+safetensors==0.8.0
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0

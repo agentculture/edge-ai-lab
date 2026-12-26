@@ -1,0 +1,144 @@
+# Evidence transcript — RE-USE packaging + GPU runs on the DGX Spark
+# docs/evidence/2026-12-24-spike-reuse-speech-enhancement-spark.txt
+#
+# Conventions: raw outputs, no back-fill. Every number below was produced by
+# the cited command on spark on 2026-12-23/24. Quotes are verbatim from
+# saved logs. Box token: spark (valid fleet-box vocabulary).
+
+Retrieved: 2026-12-24 (all runs completed 2026-12-23/24 UTC)
+
+## 0. Environment
+
+- Box: spark (DGX Spark, NVIDIA GB10, compute capability 12.1), driver
+  580.178.04 = CUDA 13.0, docker 29.6.2. nvidia-smi reports GPU memory as
+  "Not Supported" on GB10 (unified memory) — the memory gate is evaluated
+  on system RAM via `free`.
+- Production co-resident: tensorfold-native (GLM-5.3-Flash serve, port
+  8010) holds 99085MiB GPU-memory allocation; system memory 121 GB total,
+  105 GB used (86.8%) at first recon. The lab touches only ~/reuse-spike/
+  and reuse-spike-* images; never the lobes fleet; no compose/fleet edits;
+  no ports 8000/8001/9000-9002.
+- Model: nvidia/NVIDIA-NemotronLabs-RE-USE, revision
+  31f82f2efad1095034492f236e8dac9239ba713b; model.safetensors 38,592,940
+  bytes, sha256
+  06badaf4029b297f97f7fe48d62990b48d5482608210df577354e0d4e0ed70e1.
+- Shared-box budget: the memory gate (abort above 80% used) fired at 86.8%
+  during the W2 build phase; the orchestrator ordered a strict stop for
+  that phase (build only, no inference). GPU inference below ran under a
+  documented orchestrator override: the RE-USE model is <1 GB against
+  ~12-16 GB free unified memory, and production was left untouched.
+
+## 1. CPU image (aarch64) — build and run
+
+- Base image python:3.12-slim (arm64), pulled on spark:
+  sha256:cdb18f199a08339bec8793e16f9c38251d7b91fd1dcf76461279f78aaf069cad.
+- torch==2.16.0+cpu from https://download.pytorch.org/whl/cpu — the exact
+  torch version the x86 spike validated. The plain PyPI aarch64 torch
+  2.16.0 wheel is NOT CPU-only: its requires_dist carries 6 nvidia-*
+  CUDA-13 pins with platform_system == "Linux" markers; staging them in
+  the emulated arm64 container measured ~3.3 GB of nvidia wheels.
+- mamba-ssm 2.3.2.post1 vendored from the PyPI sdist, patched at two sites
+  (selective_scan_cuda import -> try/except + pure-PyTorch
+  selective_scan_ref fallback; MambaLMHeadModel import -> optional).
+  Installed as a plain package copy; the sdist is never pip-installed.
+- triton 3.9.0 (cp312 aarch64 wheel): imported by mamba_ssm at module
+  load; no kernels compiled or run on CPU.
+- Image built natively on spark: reuse-spike-cpu:v1 =
+  sha256:afda715e32e0929293ffa4cb29ebf39ac5c4cfa53070e5e6e8077588145f4a88
+  (3.08 GB). In-image import smoke at build time: "import-smoke torch
+  2.16.0+cpu".
+- Container test run on spark (noisy_10db.wav, 10.797 s): exit 0, wrote
+  noisy_10db.flac, ELAPSED_S 979.35 (wall 16m24s, OMP_NUM_THREADS=10 on
+  the 20-core box). Driver printed "Loading weights from local directory"
+  (baked-in model, no network).
+- Pulled-back output vs the x86 reference (committed compare harness):
+  same sample rate and duration, RMS delta -1.48 dB (image quieter),
+  waveform correlation 0.991573, STOI 0.996.
+- Disk after everything: 675G free / 82% used on spark (delta ~11 GB,
+  under the 20 GB prune threshold; no pruning needed).
+
+## 2. GPU image (aarch64 / sm_121 / CUDA 13) — build
+
+- Base: nvidia/cuda:13.0.2-devel-ubuntu24.04 (the brief's 13.0 tag does
+  not exist; 13.0.2 does).
+- torch 2.11.0+cu130 + torchaudio 2.11.0+cu130 aarch64 wheels from the
+  cu130 index; triton 3.6.0.
+- mamba-ssm 2.3.2.post1 + causal-conv1d 1.7.0 compiled from source with
+  TORCH_CUDA_ARCH_LIST="12.1": native sm_121 cubins confirmed by cuobjdump
+  (selective_scan_bwd_bf16_complex.sm_121.cubin etc.; no 12.0+PTX fallback
+  needed). nvcc inside the image: "Cuda compilation tools, release 13.0,
+  V13.0.88".
+- torchcodec==1.0.0 added after build 1: torchaudio 2.11 routes I/O
+  through torchcodec and build 1 lacked it ("ModuleNotFoundError: No
+  module named 'torchcodec'"); the devel image ships libnppicc.so.13, so
+  the chatterbox runtime-image failure does not apply. After installing
+  it, torchaudio FLAC load/save roundtrip succeeded in-container:
+  "flac roundtrip ok (1, 224909) 44100".
+- Final image: reuse-spike-gpu:1 =
+  sha256:8aa2fb78e1be06fbf5b1267da19d5965baffbf291e0c88e656106ce0708b383b,
+  13,684,069,164 bytes, linux/arm64. Build log: BUILD2_EXIT=0.
+
+## 3. GPU inference (repo's unmodified inference path)
+
+All runs: docker run --rm --gpus all, output volume mounted, HF cache
+volume warm. Fresh verbatim logs saved 2026-12-24 (rerun), outputs
+byte-identical (sha256 match) to the earlier session's runs — the model
+path is deterministic on this box.
+
+- noisy_10db.wav (10.797 s, 24 kHz), whole-file path:
+  "real 0m9.725s", exit 0.
+- noisy_0db.wav (10.797 s, 24 kHz), whole-file path:
+  "real 0m9.621s", exit 0.
+- mic_test2.wav (5.1 s, 44.1 kHz, repo sample), whole-file path:
+  "real 0m7.455s", exit 0.
+- original_mono.wav (59.42 s, 44.1 kHz), chunked path
+  (--chunk_size_in_seconds 5 --hop_length_portion 0.5):
+  "real 0m41.131s", exit 0.
+
+Speedup vs the CPU transcript: 8826.24 s (CPU, chunked) -> 41.131 s (GPU,
+chunked) = ~215x. Short clips: ~10.8 s of audio in <10 s wall.
+
+Post-run memory: "used 110302224/127598768 GB = 86.4%" — the production
+allocation is unchanged; the lab container exited and was removed (--rm).
+
+## 4. GPU-vs-CPU equivalence (committed compare harness, fresh run)
+
+  noisy_10db:    dur 10.797 s both; rms delta +0.00 dB; corr 1.000000;
+                 STOI 1.000; PESQ_wb 4.644
+  noisy_0db:     dur 10.797 s both; rms delta +0.00 dB; corr 1.000000;
+                 STOI 1.000; PESQ_wb 4.644
+  mic_test2:     dur 5.100 s both;  rms delta +0.00 dB; corr 0.999999;
+                 STOI 1.000; PESQ_wb 4.628
+  original_mono: dur 59.420 s both; rms delta +0.00 dB; corr 0.999996;
+                 STOI 1.000; PESQ_wb 4.595
+
+GPU and CPU paths produce the same enhancement to within numerical noise
+on all four clips, whole-file and chunked.
+
+## 5. Determinism check (rerun vs earlier run, sha256)
+
+  noisy_10db.flac   811c6d803fa3944d645f9fc79bab428c19a75667c3e1b2e5f488530da059812a
+  noisy_0db.flac    81bf708d61ca3a9b8ddef5c7578e16269dd583bd60f8462dceb094f9a6690500
+  mic_test2.flac    eafb9a1fd3e90b14c78812d7eaf525233d260662c0f22628f007cd1c0e33960d
+  original_mono.flac cff6f7aff25b5613a8415dad0524cf0aaef5cf4e65f1eb05ecf6d1478c7dae5a
+
+Each rerun output is byte-identical to the earlier session's output
+(same hash on both sides of the comparison).
+
+## 6. Environment note (not a benchmark number)
+
+spark's built-in Wi-Fi (wlP9s9) dropped mid-session in the documented
+failure mode (disconnected, no default route, empty scan list); the user
+reconnected on bar-nachum (540 Mb/s band) before the GPU runs. Default
+route restored via wlP9s9. Making bar-nachum the default autoconnect needs
+sudo and was left to the user.
+
+## 7. What this transcript does NOT establish
+
+- No Thor/Orin replication (sm_110/sm_87 mamba-ssm builds untested).
+- No real-corpus adoption evaluation beyond the one video.
+- The 215x speedup is on one clip shape (59.4 s chunked); short-clip and
+  long-form ratios were not separately measured on GPU.
+- Memory-gate override applies to this session only; a future run on a
+  busier box must respect the 80% gate or run in a logged downtime
+  window.

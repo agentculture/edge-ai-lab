@@ -1,0 +1,30 @@
+--- a/mamba_ssm/ops/selective_scan_interface.py
++++ b/mamba_ssm/ops/selective_scan_interface.py
+@@ -17,7 +17,12 @@
+ 
+ from mamba_ssm.ops.triton.layer_norm import _layer_norm_fwd
+ 
+-import selective_scan_cuda
++try:
++    import selective_scan_cuda
++    _HAS_SELECTIVE_SCAN_CUDA = True
++except ImportError:
++    selective_scan_cuda = None
++    _HAS_SELECTIVE_SCAN_CUDA = False
+ 
+ 
+ class SelectiveScanFn(torch.autograd.Function):
+@@ -43,6 +48,13 @@
+         if C.dim() == 3:
+             C = rearrange(C, "b dstate l -> b 1 dstate l")
+             ctx.squeeze_C = True
++        if not _HAS_SELECTIVE_SCAN_CUDA:
++            # CPU fallback: pure-PyTorch reference scan defined in this same module.
++            out = selective_scan_ref(u, delta, A, B, C, D=D, z=z,
++                                     delta_bias=delta_bias,
++                                     delta_softplus=delta_softplus,
++                                     return_last_state=False)
++            return out
+         out, x, *rest = selective_scan_cuda.fwd(u, delta, A, B, C, D, z, delta_bias, delta_softplus)
+         ctx.delta_softplus = delta_softplus
+         ctx.has_z = z is not None

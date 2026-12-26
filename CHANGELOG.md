@@ -11,6 +11,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Experiment record `docs/models/realtime1-mini-duplex.md`: full-duplex fish_realtime_duplex_s2_pro attempts on spark2 (6 launches, all memory-budget blocked, paused by operator order) — attempt table, measured per-stage weight sizes vs documented, recovery ladder, honest gaps; NOT RUNNING
 
+## [0.8.1] - 2026-12-24
+
+### Added
+
+- RE-USE speech-enhancement experiment packaging: CPU venv recipe, aarch64 CPU image, DGX Spark GPU image (sm_121), measured GPU inference + equivalence transcripts, experiment record with published URGENT 2025 benchmarks
+
 ## [0.8.0] - 2026-08-29
 
 ### Added
